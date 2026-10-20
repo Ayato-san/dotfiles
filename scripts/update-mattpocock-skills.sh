@@ -20,7 +20,6 @@ skills/engineering/grill-with-docs
 skills/engineering/implement
 skills/engineering/prototype
 skills/engineering/research
-skills/engineering/resolving-merge-conflicts
 skills/engineering/setup-matt-pocock-skills
 skills/engineering/tdd
 skills/engineering/to-spec
