@@ -117,6 +117,7 @@ alias -s mp4="open"
 alias -s js='$EDITOR'
 alias -s ts='$EDITOR'
 alias -s yaml="bat"
+alias -s toml="bat"
 alias -s json="bat"
 
 # Global Aliases
