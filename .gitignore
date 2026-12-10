@@ -9,3 +9,4 @@ conf.toml
 .config/gh
 .config/configstore
 .config/github-copilot
+.codex/rules/default.rules

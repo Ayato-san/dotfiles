@@ -209,6 +209,35 @@ sync_codex_defaults() {
   done
 }
 
+# Add portable approvals to Codex's local rules. Keep one rule per line in the source.
+sync_codex_rules() {
+  _rules_defaults="$DOTFILES_DIR/.codex/default.rules"
+  _rules_dir="${CODEX_HOME:-$HOME/.codex}/rules"
+  _rules_file="$_rules_dir/default.rules"
+
+  [ -f "$_rules_defaults" ] || return 0
+  mkdir -p "$_rules_dir" || return 1
+  _rules_existing=/dev/null
+  if [ -f "$_rules_file" ]; then
+    _rules_existing="$_rules_file"
+  fi
+  _rules_tmp=$(mktemp "$_rules_dir/.default.XXXXXX") || return 1
+
+  if awk 'FILENAME == ARGV[1] { seen[$0] = 1; print; next }
+          NF && !seen[$0]++ { print }' \
+    "$_rules_existing" "$_rules_defaults" >"$_rules_tmp"; then
+    if cmp -s "$_rules_tmp" "$_rules_file"; then
+      rm -f "$_rules_tmp"
+      return
+    fi
+    if mv -f "$_rules_tmp" "$_rules_file"; then
+      return 0
+    fi
+  fi
+  rm -f "$_rules_tmp"
+  return 1
+}
+
 # Ensure the GitHub CLI is authenticated after it has been installed by Nix.
 ensure_gh_auth() {
   if ! command -v gh >/dev/null 2>&1; then
@@ -320,12 +349,13 @@ last_phase() {
   # 2. Stow the dotfiles
   cd "$DOTFILES_DIR" || return
   echo "Resyncing dotfiles..."
-  mkdir -p "$HOME/.codex"
+  mkdir -p "$HOME/.codex/rules"
   mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/zsh"
   stow .
 
-  # 3. Apply portable Codex defaults without replacing its app-managed config.
+  # 3. Apply portable Codex settings and rules.
   sync_codex_defaults
+  sync_codex_rules
 
   # 4. Authenticate GitHub CLI where it is part of the selected configuration.
   if [ "$_config" = "desktop" ] || [ "$_config" = "dev" ]; then
