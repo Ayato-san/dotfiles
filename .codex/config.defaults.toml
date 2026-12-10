@@ -1,7 +1,17 @@
-model = "gpt-5.6-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
-service_tier = "fast"
+service_tier = "default"
 
 [tui]
-status_line = ["model-with-reasoning", "current-dir", "approval-mode", "context-used", "five-hour-limit", "weekly-limit"]
+status_line = [
+  "model-with-reasoning",
+  "current-dir",
+  "approval-mode",
+  "context-used",
+  "five-hour-limit",
+  "weekly-limit",
+]
 status_line_use_colors = true
+screen_reader_detection_done = true
+session_picker_view = "comfortable"
+terminal_title = ["activity", "thread-name", "project-name", "git-branch"]

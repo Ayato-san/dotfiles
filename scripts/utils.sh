@@ -117,45 +117,94 @@ set_root_toml_val() {
   ' "$_file" >"$_tmp_file" && chmod 600 "$_tmp_file" && mv "$_tmp_file" "$_file"
 }
 
-# Set a raw TOML value in a section while preserving all other settings.
-set_section_toml_val() {
-  _section="$1"
-  _varname="$2"
-  _value="$3"
-  _file="$4"
-  _tmp_file=$(mktemp "${_file}.tmp.XXXXXX") || return 1
+# Merge managed TUI settings, including arrays written across multiple lines.
+sync_codex_tui_defaults() {
+  _tui_defaults="$1"
+  _tui_config="$2"
+  _tui_tmp=$(mktemp "$_tui_config.tmp.XXXXXX") || return 1
 
-  awk -F '=' -v sec="$_section" -v key="$_varname" -v val="$_value" '
-    BEGIN {
-      in_sec = 0
-      sec_found = 0
-      key_found = 0
+  if awk -F '=' '
+    function array_is_open(value) {
+      # Ignore brackets inside quoted strings and comments.
+      gsub(/"([^"\\]|\\.)*"|\047[^\047]*\047|#[^\n]*/, "", value)
+      return value ~ /^[[:space:]]*\[/ && value !~ /\]/
     }
-    /^\[/ {
-      if (in_sec && !key_found) {
-        print key " = " val
-        key_found = 1
+
+    function print_missing(    i, key) {
+      for (i = 1; i <= count; i++) {
+        key = keys[i]
+        if (!(key in written)) print defaults[key]
       }
-      current_sec = $0
-      gsub(/^\[|[[:space:]]|\].*$/, "", current_sec)
-      in_sec = (current_sec == sec)
-      if (in_sec) sec_found = 1
     }
-    in_sec && $1 ~ "^[[:space:]]*" key "[[:space:]]*$" {
-      print key " = " val
-      key_found = 1
+
+    BEGIN {
+      keys[++count] = "status_line"
+      keys[++count] = "status_line_use_colors"
+    }
+
+    FNR == 1 { in_tui = 0 }
+
+    {
+      section_header = $0 ~ /^[[:space:]]*\[/
+      assignment = $0 ~ /^[[:space:]]*([[:alnum:]_-]+|"[^"]+"|\047[^\047]+\047)[[:space:]]*=/
+      key = $1
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+    }
+
+    FILENAME == ARGV[1] {
+      if (section_header)
+        in_tui = $0 ~ /^[[:space:]]*\[[[:space:]]*tui[[:space:]]*\][[:space:]]*(#.*)?$/
+      if (in_tui && (key == "status_line" || key == "status_line_use_colors")) {
+        setting = $0
+        value = substr($0, index($0, "=") + 1)
+        if (key == "status_line" && array_is_open(value)) {
+          while ((getline line) > 0) {
+            setting = setting "\n" line
+            if (!array_is_open("[\n" line)) break
+          }
+        }
+        defaults[key] = setting
+      }
       next
     }
-    { print $0 }
+
+    skip_array {
+      if (!section_header && !assignment) {
+        skip_array = array_is_open("[\n" $0)
+        next
+      }
+      # An older sync could leave just "status_line = [" before the next key.
+      skip_array = 0
+    }
+
+    section_header {
+      if (in_tui) print_missing()
+      in_tui = $0 ~ /^[[:space:]]*\[[[:space:]]*tui[[:space:]]*\][[:space:]]*(#.*)?$/
+      if (in_tui) found_tui = 1
+    }
+
+    in_tui && key in defaults {
+      print defaults[key]
+      written[key] = 1
+      skip_array = key == "status_line" && array_is_open(substr($0, index($0, "=") + 1))
+      next
+    }
+
+    { print }
+
     END {
-      if (in_sec && !key_found) print key " = " val
-      if (!sec_found) {
-        if (NR > 0) print ""
-        print "[" sec "]"
-        print key " = " val
+      if (!found_tui && ("status_line" in defaults || "status_line_use_colors" in defaults)) {
+        print "\n[tui]"
+        print_missing()
+      } else if (in_tui) {
+        print_missing()
       }
     }
-  ' "$_file" >"$_tmp_file" && chmod 600 "$_tmp_file" && mv "$_tmp_file" "$_file"
+  ' "$_tui_defaults" "$_tui_config" >"$_tui_tmp" && mv "$_tui_tmp" "$_tui_config"; then
+    return 0
+  fi
+  rm -f "$_tui_tmp"
+  return 1
 }
 
 # Merge portable Codex defaults without tracking its machine-local config.toml.
@@ -187,26 +236,7 @@ sync_codex_defaults() {
     fi
   done
 
-  for _key in status_line status_line_use_colors; do
-    _value=$(awk -F '=' -v key="$_key" '
-      /^\[/ {
-        section = $0
-        gsub(/^\[|[[:space:]]|\].*$/, "", section)
-        in_tui = (section == "tui")
-        next
-      }
-      in_tui && $1 ~ "^[[:space:]]*" key "[[:space:]]*$" {
-        value = substr($0, index($0, "=") + 1)
-        sub(/^[[:space:]]*/, "", value)
-        sub(/[[:space:]]*$/, "", value)
-        print value
-        exit
-      }
-    ' "$_defaults_file")
-    if [ -n "$_value" ]; then
-      set_section_toml_val "tui" "$_key" "$_value" "$_codex_config"
-    fi
-  done
+  sync_codex_tui_defaults "$_defaults_file" "$_codex_config"
 }
 
 # Add portable approvals to Codex's local rules. Keep one rule per line in the source.
